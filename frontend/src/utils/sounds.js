@@ -132,6 +132,8 @@ function walkAwayBedSrcForLevel(level) {
 const BED_TO_FINAL_FADE_MS = 800;
 /** Q6+ : durée du fondu du Let's Play au clic « question suivante », avant le bed de la question. */
 const LETS_PLAY_FADE_MS = 700;
+/** Q6+ : durée du fondu de la piste « dernier mot » sous le jingle du verdict. */
+const VERDICT_FADE_MS = 300;
 /** Pas de mise à jour du volume pendant un fondu. */
 const FADE_TICK_MS = 25;
 
@@ -498,17 +500,25 @@ class SoundManager {
     return this._playOnce(conf?.final, { stopOthers: true });
   }
 
+  /**
+   * Jingle du verdict. Q6–Q15 : la piste « dernier mot » s’efface en VERDICT_FADE_MS sous le jingle,
+   * qui part tout de suite. Q1–Q5 (pas de piste « dernier mot ») : coupure nette, comme avant.
+   */
+  _playVerdict(level, src) {
+    if (level < 6) return this._playOnce(src, { stopOthers: true });
+    this._fadeOutOneShots(VERDICT_FADE_MS);
+    return this._playOnce(src);
+  }
+
   playCorrect(level) {
     // Q5 (1er palier) : couper q_tier1 avant le jingle milestone ; Q6+ idem pour le bed de question.
     if (level >= 5) this.stopBed();
-    const conf = LEVEL_SOUNDS[level];
-    return this._playOnce(conf?.win, { stopOthers: true });
+    return this._playVerdict(level, LEVEL_SOUNDS[level]?.win);
   }
 
   playWrong(level) {
     this.stopBed();
-    const conf = LEVEL_SOUNDS[level];
-    return this._playOnce(conf?.lose, { stopOthers: true });
+    return this._playVerdict(level, LEVEL_SOUNDS[level]?.lose);
   }
 
   /** Intro « pour 200 € » (VO start-game). */
