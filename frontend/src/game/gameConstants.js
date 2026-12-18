@@ -20,7 +20,9 @@ export const DEFAULT_ANSWER_STATES = ['default', 'default', 'default', 'default'
  * win q6–q9 6 800 ms (fondu intégré 5 300 → 6 800 ms) et q11–q14 7 800 ms (fondu 6 300 → 7 800 ms) :
  * les fichiers s’arrêtent à la fin de leur fondu, et la transition (« Question N pour X € ») part
  * dès la fin du jingle ; OUTCOME_MAX_* ne servent plus que de filet de sécurité (durée + 1 s).
- * win q15 22,9 s (écran Millionnaire) ; Let’s Play ~11,2 s ; lose 3,9–5,5 s (q15 8,3 s).
+ * win q15 22,9 s (écran Millionnaire) ; lose 3,9–5,5 s (q15 8,3 s).
+ * Let’s Play ~11,0 s, attaque dès 0 ms (entendu LETSPLAY_AFTER_OVERLAY_MS après l’écran), relayé à
+ * 6 300 ms par sa nappe en boucle jusqu’au clic « Question suivante » (voir sounds.js).
  */
 export const OUTCOME_MIN_MS = 6000;
 export const OUTCOME_MAX_MS = 7800;
