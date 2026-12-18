@@ -11,6 +11,7 @@ import {
   DEFAULT_ANSWER_STATES,
   OUTCOME_MIN_MS,
   OUTCOME_MAX_MS,
+  OUTCOME_MAX_LAST_TIER_MS,
   LETSPLAY_MIN_MS,
   LETSPLAY_MAX_MS,
   SILENCE_BETWEEN_MS,
@@ -268,7 +269,10 @@ export function useGame(navigate) {
       if (milestoneWinFullLength) {
         await Promise.all([winPromise, sleep(OUTCOME_MIN_MS)]);
       } else {
-        await waitForSound(winPromise, OUTCOME_MIN_MS, OUTCOME_MAX_MS);
+        // Q6–Q9 / Q11–Q14 : la transition part dès la fin du jingle (fondu intégré au fichier) ;
+        // le plafond n'est qu'un filet de sécurité, plus long d'1 s pour le jingle de Q11–Q14.
+        const outcomeMaxMs = currentLevel >= 11 ? OUTCOME_MAX_LAST_TIER_MS : OUTCOME_MAX_MS;
+        await waitForSound(winPromise, OUTCOME_MIN_MS, outcomeMaxMs);
       }
       await sleep(SILENCE_BETWEEN_MS);
 
