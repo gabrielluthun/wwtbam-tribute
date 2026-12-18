@@ -128,6 +128,30 @@ function walkAwayBedSrcForLevel(level) {
   return WALK_AWAY_BED.q11_15;
 }
 
+/** Q6+ : durée du fondu de la musique de question quand la piste « dernier mot » démarre. */
+const BED_TO_FINAL_FADE_MS = 800;
+/** Pas de mise à jour du volume pendant un fondu. */
+const FADE_TICK_MS = 25;
+
+let volumeControlSupported = null;
+
+/**
+ * iOS / iPadOS ignorent `audio.volume` (toujours 1) : les fondus y redeviennent des coupures nettes.
+ * Testé une seule fois, à la première demande.
+ */
+function supportsVolumeControl() {
+  if (volumeControlSupported === null) {
+    try {
+      const probe = new Audio();
+      probe.volume = 0.5;
+      volumeControlSupported = Math.abs(probe.volume - 0.5) < 0.01;
+    } catch (_) {
+      volumeControlSupported = false;
+    }
+  }
+  return volumeControlSupported;
+}
+
 class SoundManager {
   constructor() {
     this.bed = null;
@@ -142,6 +166,8 @@ class SoundManager {
     /** Départ volontaire (quitter1/2) : même échelle que les SFX, plus fort que les beds de question. */
     this.walkAwayBedVolume = 1;
     this.initialized = false;
+    /** Fondus en cours : élément audio → fonction qui termine le fondu (arrêt net). */
+    this._fades = new Map();
   }
 
   /** @returns {boolean} */
@@ -255,8 +281,59 @@ class SoundManager {
     this.oneshots.clear();
   }
 
+  /**
+   * Baisse le volume de `audio` jusqu'à 0 en `durationMs`, puis le met en pause et le rembobine.
+   * Arrêt immédiat si la durée est nulle, si l'élément ne joue pas ou si le volume n'est pas réglable (iOS).
+   * L'élément doit déjà être détaché du bed / des one-shots : le curseur de volume ne le touche plus.
+   * @returns {Promise<void>} résolue une fois l'élément arrêté
+   */
+  _fadeOutAndStop(audio, durationMs) {
+    if (!audio) return Promise.resolve();
+    this._finishFade(audio);
+    const stop = () => {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (_) { /* ignore */ }
+    };
+    if (durationMs <= 0 || audio.paused || !supportsVolumeControl()) {
+      stop();
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const from = audio.volume;
+      const startedAt = Date.now();
+      let intervalId = null;
+      const finish = () => {
+        clearInterval(intervalId);
+        this._fades.delete(audio);
+        stop();
+        resolve();
+      };
+      intervalId = window.setInterval(() => {
+        const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
+        try {
+          audio.volume = from * (1 - progress);
+        } catch (_) { /* ignore */ }
+        if (progress >= 1) finish();
+      }, FADE_TICK_MS);
+      this._fades.set(audio, finish);
+    });
+  }
+
+  /** Termine net le fondu en cours sur `audio`, s'il y en a un. */
+  _finishFade(audio) {
+    const finish = this._fades.get(audio);
+    if (finish) finish();
+  }
+
+  _finishAllFades() {
+    Array.from(this._fades.values()).forEach((finish) => finish());
+  }
+
   /** Arrête les one-shots actifs et remet à zéro toutes les pistes du cache (même hors lecture). */
   _hushAllOneShotPlayers() {
+    this._finishAllFades();
     this._stopAllOneshots();
     this.oneShotCache.forEach((audio) => {
       try {
@@ -281,6 +358,7 @@ class SoundManager {
           audio.preload = 'auto';
           this.oneShotCache.set(src, audio);
         }
+        this._finishFade(audio);
         audio.currentTime = 0;
         audio.volume = typeof volume === 'number' ? volume : this.volume;
 
@@ -340,15 +418,15 @@ class SoundManager {
     } catch (_) { /* ignore */ }
   }
 
-  stopBed() {
-    if (this.bed) {
-      try {
-        this.bed.pause();
-        this.bed.currentTime = 0;
-      } catch (_) { /* ignore */ }
-      this.bed = null;
-      this.bedSrc = null;
-    }
+  /**
+   * @param {{ fadeMs?: number }} [options] fadeMs > 0 : fondu de sortie au lieu d'une coupure nette
+   * @returns {Promise<void>} résolue une fois le bed arrêté
+   */
+  stopBed({ fadeMs = 0 } = {}) {
+    const bed = this.bed;
+    this.bed = null;
+    this.bedSrc = null;
+    return this._fadeOutAndStop(bed, fadeMs);
   }
 
   /**
@@ -392,7 +470,8 @@ class SoundManager {
   }
 
   playFinalAnswer(level) {
-    if (level >= 6) this.stopBed();
+    // Q6+ : la musique de la question s'efface pendant que la piste « dernier mot » démarre.
+    if (level >= 6) this.stopBed({ fadeMs: BED_TO_FINAL_FADE_MS });
     const conf = LEVEL_SOUNDS[level];
     return this._playOnce(conf?.final, { stopOthers: true });
   }
