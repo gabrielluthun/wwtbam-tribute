@@ -16,6 +16,7 @@ import {
   LETSPLAY_MAX_MS,
   SILENCE_BETWEEN_MS,
   TRANSITION_OVERLAY_LEAD_MS,
+  LETSPLAY_AFTER_OVERLAY_MS,
   MANUAL_REVEAL_ENABLED,
   INTRO_START_BUTTON_MS,
 } from '../game/gameConstants';
@@ -280,15 +281,25 @@ export function useGame(navigate) {
       soundManager.stopActiveStingers();
       setTransitionLevel(nextLevel);
       setGameState(GAME_STATES.TRANSITION);
-      await sleep(TRANSITION_OVERLAY_LEAD_MS);
+
+      // Q6+ : le Let's Play part LETSPLAY_AFTER_OVERLAY_MS après l'apparition de « Question N pour X € » ;
+      // la question suivante ne remplace l'actuelle qu'à TRANSITION_OVERLAY_LEAD_MS, une fois l'overlay opaque.
+      let letsPlayDone = null;
+      if (nextLevel >= 6) {
+        await sleep(LETSPLAY_AFTER_OVERLAY_MS);
+        letsPlayDone = waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
+        await sleep(TRANSITION_OVERLAY_LEAD_MS - LETSPLAY_AFTER_OVERLAY_MS);
+      } else {
+        await sleep(TRANSITION_OVERLAY_LEAD_MS);
+      }
       setCurrentLevel(nextLevel);
       resetRoundState();
       if (gameMode === 'multi') {
         setCurrentPlayer((prev) => (prev + 1) % 2);
       }
 
-      const letsPlayPromise = soundManager.playLetsPlay(nextLevel);
-      await waitForSound(letsPlayPromise, LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
+      // Q2–Q5 : pas de Let's Play, l'overlay reste LETSPLAY_MIN_MS comme avant.
+      await (letsPlayDone ?? waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS));
       await sleep(SILENCE_BETWEEN_MS);
 
       if (nextLevel >= 6) {
