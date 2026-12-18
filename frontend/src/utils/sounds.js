@@ -521,8 +521,12 @@ class SoundManager {
     return this._playVerdict(level, LEVEL_SOUNDS[level]?.lose);
   }
 
-  /** Intro « pour 200 € » (VO start-game). */
+  /**
+   * Intro « pour 200 € » (VO start-game). Coupe aussi le bed encore actif : la musique de départ
+   * volontaire (quitter1/2) continuait sous l’intro après « Rejouer ».
+   */
   playStartGame() {
+    this.stopBed();
     return this._playOnce(SFX.startGame, { stopOthers: true });
   }
 
