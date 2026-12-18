@@ -93,6 +93,8 @@ export function useGame(navigate) {
   const [currentPlayer, setCurrentPlayer] = useState(0);
   const [scores, setScores] = useState([0, 0]);
   const [showIntroStartButton, setShowIntroStartButton] = useState(false);
+  /** Le navigateur a refusé l'intro (page rechargée sans clic) : il faut la relancer depuis un clic. */
+  const [isIntroSoundBlocked, setIsIntroSoundBlocked] = useState(false);
 
   const clearIntroStartButtonTimer = useCallback(() => {
     if (introStartButtonTimerRef.current != null) {
@@ -103,8 +105,15 @@ export function useGame(navigate) {
 
   const startIntroSequence = useCallback(() => {
     setShowIntroStartButton(false);
+    setIsIntroSoundBlocked(false);
     clearIntroStartButtonTimer();
-    void soundManager.playStartGame();
+    void soundManager.playStartGame({
+      onBlocked: () => {
+        // Seul le bouton « Lancer l'intro » reste proposé : son clic rejoue toute la séquence.
+        clearIntroStartButtonTimer();
+        setIsIntroSoundBlocked(true);
+      },
+    });
     introStartButtonTimerRef.current = window.setTimeout(() => {
       setShowIntroStartButton(true);
       introStartButtonTimerRef.current = null;
@@ -522,6 +531,8 @@ export function useGame(navigate) {
     isAwaitingNextQuestionClick,
     showIntroStartButton,
     handleBeginIntroGame,
+    isIntroSoundBlocked,
+    handlePlayIntroSound: startIntroSequence,
     masterVolume,
     setMasterVolume,
     isMuted: masterVolume <= 0,
