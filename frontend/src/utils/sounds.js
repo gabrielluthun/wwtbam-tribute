@@ -1,8 +1,8 @@
 // Gestionnaire audio : beds q_tier1 / q6..q15, finaux final-answer-q*-* (une piste par question Q6–15),
 // jingles win-q* / lose-q*, Let's Play (Q6–15) pour l’overlay de transition,
 // beds quitter1 (départ volontaire Q1–10) / quitter2 (Q11–15).
-// Q6+ : au clic « question suivante », le bed de la question suivante démarre puis les one-shots
-// (win / let’s play encore actifs) sont coupés net — pas de chevauchement type fondu avec le stinger.
+// Q6+ : au clic « question suivante », les one-shots encore actifs (let’s play surtout) s’effacent
+// en fondu, puis le bed de la question suivante démarre — pas de chevauchement entre les deux musiques.
 // Win / lose : lecture jusqu’à la fin du fichier (pas de plafond temporel).
 
 import bed_tier1 from '../asset/sounds/q_tier1.mp3';
@@ -130,6 +130,8 @@ function walkAwayBedSrcForLevel(level) {
 
 /** Q6+ : durée du fondu de la musique de question quand la piste « dernier mot » démarre. */
 const BED_TO_FINAL_FADE_MS = 800;
+/** Q6+ : durée du fondu du Let's Play au clic « question suivante », avant le bed de la question. */
+const LETS_PLAY_FADE_MS = 700;
 /** Pas de mise à jour du volume pendant un fondu. */
 const FADE_TICK_MS = 25;
 
@@ -168,6 +170,8 @@ class SoundManager {
     this.initialized = false;
     /** Fondus en cours : élément audio → fonction qui termine le fondu (arrêt net). */
     this._fades = new Map();
+    /** Incrémenté à chaque arrêt du bed : invalide un démarrage de bed différé devenu obsolète. */
+    this._bedRequest = 0;
   }
 
   /** @returns {boolean} */
@@ -331,6 +335,16 @@ class SoundManager {
     Array.from(this._fades.values()).forEach((finish) => finish());
   }
 
+  /**
+   * Fondu de sortie de tous les one-shots en cours (détachés tout de suite du jeu actif).
+   * @returns {Promise<void>} résolue quand ils sont tous arrêtés
+   */
+  _fadeOutOneShots(durationMs) {
+    const active = Array.from(this.oneshots);
+    this.oneshots.clear();
+    return Promise.all(active.map((audio) => this._fadeOutAndStop(audio, durationMs))).then(() => {});
+  }
+
   /** Arrête les one-shots actifs et remet à zéro toutes les pistes du cache (même hors lecture). */
   _hushAllOneShotPlayers() {
     this._finishAllFades();
@@ -423,6 +437,7 @@ class SoundManager {
    * @returns {Promise<void>} résolue une fois le bed arrêté
    */
   stopBed({ fadeMs = 0 } = {}) {
+    this._bedRequest += 1;
     const bed = this.bed;
     this.bed = null;
     this.bedSrc = null;
@@ -455,12 +470,19 @@ class SoundManager {
   }
 
   /**
-   * Q6+ : clic « question suivante » — démarre le bed de la question cible,
-   * puis coupe net tout stinger encore en lecture (win long, let’s play, etc.).
+   * Q6+ : clic « question suivante » — le let’s play (et tout stinger encore en lecture) s’efface,
+   * puis le bed de la question cible démarre. Sur iOS, sans fondu, l’enchaînement est immédiat.
+   * @returns {Promise<void>} résolue une fois le bed lancé (ou abandonné)
    */
   startQuestionBedAfterTransition(level) {
-    this.playBed(level);
-    this._hushAllOneShotPlayers();
+    this._bedRequest += 1;
+    const request = this._bedRequest;
+    return this._fadeOutOneShots(LETS_PLAY_FADE_MS).then(() => {
+      // Un autre ordre sur le bed (muet levé, départ, sortie de la partie) est passé pendant le fondu.
+      if (request !== this._bedRequest) return;
+      this._hushAllOneShotPlayers();
+      this.playBed(level);
+    });
   }
 
   playLetsPlay(level) {
