@@ -1,8 +1,9 @@
 // Gestionnaire audio : beds q_tier1 / q6..q15, finaux final-answer-q*-* (une piste par question Q6–15),
 // jingles win-q* / lose-q*, Let's Play (Q6–15) pour l’overlay de transition,
 // beds quitter1 (départ volontaire Q1–10) / quitter2 (Q11–15).
-// Q6+ : au clic « question suivante », le bed de la question suivante démarre tout de suite et les
-// one-shots encore actifs (let’s play surtout) s’effacent en 300 ms par-dessus (fondu enchaîné).
+// Q6+ : vers 6,3 s, le let’s play passe la main à sa nappe en boucle (nappe de l’intro transposée),
+// qui tient jusqu’au clic. Au clic « question suivante », le bed de la question suivante démarre tout
+// de suite et les one-shots encore actifs (let’s play, nappe) s’effacent en 300 ms par-dessus.
 // Win / lose : lecture jusqu’à la fin du fichier (pas de plafond temporel).
 
 import bed_tier1 from '../asset/sounds/q_tier1.mp3';
@@ -68,6 +69,11 @@ import lets_play_q13 from "../asset/sounds/48 Let's Play €150,000.mp3";
 import lets_play_q14 from "../asset/sounds/53 Let's Play €300,000.mp3";
 import lets_play_q15 from "../asset/sounds/58 Let's Play €1,000,000.mp3";
 
+import lets_play_pad_c from '../asset/sounds/lets-play-pad-c.mp3';
+import lets_play_pad_csharp from '../asset/sounds/lets-play-pad-csharp.mp3';
+import lets_play_pad_d from '../asset/sounds/lets-play-pad-d.mp3';
+import lets_play_pad_dsharp from '../asset/sounds/lets-play-pad-dsharp.mp3';
+
 /**
  * Final answer Q6–15 : une piste par « début de fenêtre » (6→q6-11 … 10→q10-15).
  * Q11–15 réutilisent les 5 mêmes fichiers dans l’ordre (q6-11 … q10-15), pas q10-15 partout
@@ -108,6 +114,24 @@ const LEVEL_SOUNDS = {
   15: { letsPlay: lets_play_q15, bed: bed_q15, final: FINAL_ANSWER_BY_LEVEL[15], win: win_q15, lose: lose_q15 },
 };
 
+/**
+ * Q6+ : nappe en boucle qui relaie le Let's Play jusqu'au clic « Question suivante ». C'est la nappe
+ * de l'intro (start-game), transposée dans la tonalité mesurée sur chaque Let's Play :
+ * Do Q6/Q7/Q11/Q12, Do# Q8/Q13, Ré Q9/Q14, Ré# Q10/Q15.
+ */
+const LETS_PLAY_PAD_BY_LEVEL = {
+  6: lets_play_pad_c,
+  7: lets_play_pad_c,
+  8: lets_play_pad_csharp,
+  9: lets_play_pad_d,
+  10: lets_play_pad_dsharp,
+  11: lets_play_pad_c,
+  12: lets_play_pad_c,
+  13: lets_play_pad_csharp,
+  14: lets_play_pad_d,
+  15: lets_play_pad_dsharp,
+};
+
 const SFX = {
   fiftyFifty: fifty_fifty_sfx,
   phoneFriend: phone_friend_sfx,
@@ -134,6 +158,10 @@ const BED_TO_FINAL_FADE_MS = 800;
 const LETS_PLAY_FADE_MS = 300;
 /** Q6+ : durée du fondu de la piste « dernier mot » sous le jingle du verdict. */
 const VERDICT_FADE_MS = 300;
+/** Q6+ : instant (depuis le départ du Let's Play) où il passe la main à sa nappe en boucle. */
+const LETS_PLAY_PAD_AT_MS = 6300;
+/** Q6+ : durée du fondu enchaîné Let's Play → nappe ; il finit avant que le Let's Play ne s'éteigne. */
+const LETS_PLAY_PAD_CROSSFADE_MS = 2000;
 /** Pas de mise à jour du volume pendant un fondu. */
 const FADE_TICK_MS = 25;
 
@@ -172,6 +200,9 @@ class SoundManager {
     this.initialized = false;
     /** Fondus en cours : élément audio → { complete, cancel } (terminer net / abandonner). */
     this._fades = new Map();
+    /** Minuteur du relais Let's Play → nappe, et Let's Play en train de s'effacer sous la nappe. */
+    this._padTimer = null;
+    this._handedOffLetsPlay = null;
   }
 
   /** @returns {boolean} */
@@ -211,6 +242,7 @@ class SoundManager {
       } catch (_) { /* ignore */ }
     }
     this.oneshots.forEach((audio) => {
+      this._cancelFade(audio); // une nappe en fondu d'entrée prend directement le nouveau volume
       try {
         audio.volume = this.volume;
       } catch (_) { /* ignore */ }
@@ -261,6 +293,7 @@ class SoundManager {
     if (conf.final) sink.add(conf.final);
     if (conf.win) sink.add(conf.win);
     if (conf.lose) sink.add(conf.lose);
+    if (LETS_PLAY_PAD_BY_LEVEL[level]) sink.add(LETS_PLAY_PAD_BY_LEVEL[level]);
   }
 
   _preloadSources(sources) {
@@ -276,6 +309,9 @@ class SoundManager {
   }
 
   _stopAllOneshots() {
+    this._cancelPadHandoff();
+    const handedOff = this._takeHandedOffLetsPlay();
+    if (handedOff) this._fadeOutAndStop(handedOff, 0);
     this.oneshots.forEach((a) => {
       try {
         a.pause();
@@ -362,7 +398,11 @@ class SoundManager {
    * @returns {Promise<void>} résolue quand ils sont tous arrêtés
    */
   _fadeOutOneShots(durationMs) {
+    this._cancelPadHandoff();
     const active = Array.from(this.oneshots);
+    // Clic pendant le relais : le Let's Play encore audible s'efface aussi vite que la nappe.
+    const handedOff = this._takeHandedOffLetsPlay();
+    if (handedOff) active.push(handedOff);
     this.oneshots.clear();
     return Promise.all(active.map((audio) => this._fadeOutAndStop(audio, durationMs))).then(() => {});
   }
@@ -504,10 +544,72 @@ class SoundManager {
     this.playBed(level);
   }
 
+  _cancelPadHandoff() {
+    if (this._padTimer != null) {
+      clearTimeout(this._padTimer);
+      this._padTimer = null;
+    }
+  }
+
+  /** Rend (et oublie) le Let's Play qui s'efface sous sa nappe, s'il y en a un. */
+  _takeHandedOffLetsPlay() {
+    const audio = this._handedOffLetsPlay;
+    this._handedOffLetsPlay = null;
+    return audio;
+  }
+
+  /**
+   * Programme le relais du Let's Play par sa nappe en boucle : à LETS_PLAY_PAD_AT_MS, s'il joue encore
+   * (pas de clic entre-temps), fondu enchaîné de LETS_PLAY_PAD_CROSSFADE_MS. Sur iOS : bascule nette.
+   */
+  _schedulePadHandoff(letsPlay, padSrc) {
+    this._cancelPadHandoff();
+    if (!letsPlay || !padSrc) return;
+    this._padTimer = window.setTimeout(() => {
+      this._padTimer = null;
+      if (!this.oneshots.has(letsPlay) || this.volume <= 0) return;
+      this.oneshots.delete(letsPlay);
+      this._handedOffLetsPlay = letsPlay;
+      this._fadeOutAndStop(letsPlay, LETS_PLAY_PAD_CROSSFADE_MS).then(() => {
+        if (this._handedOffLetsPlay === letsPlay) this._handedOffLetsPlay = null;
+      });
+      this._startLoop(padSrc, LETS_PLAY_PAD_CROSSFADE_MS);
+    }, LETS_PLAY_PAD_AT_MS);
+  }
+
+  /**
+   * Lance `src` en boucle parmi les one-shots (donc coupé ou effacé comme eux), avec un fondu d'entrée.
+   * @returns {HTMLAudioElement|null}
+   */
+  _startLoop(src, fadeInMs) {
+    try {
+      let audio = this.oneShotCache.get(src);
+      if (!audio) {
+        audio = new Audio(src);
+        audio.preload = 'auto';
+        this.oneShotCache.set(src, audio);
+      }
+      this._cancelFade(audio);
+      audio.loop = true;
+      audio.currentTime = 0;
+      const fadeIn = fadeInMs > 0 && supportsVolumeControl();
+      audio.volume = fadeIn ? 0 : this.volume;
+      this.oneshots.add(audio);
+      audio.play().catch(() => this.oneshots.delete(audio));
+      if (fadeIn) this._rampVolume(audio, this.volume, fadeInMs);
+      return audio;
+    } catch (_) {
+      return null;
+    }
+  }
+
   playLetsPlay(level) {
     if (level >= 6) this.stopBed();
     const conf = LEVEL_SOUNDS[level];
-    return this._playOnce(conf?.letsPlay);
+    const done = this._playOnce(conf?.letsPlay);
+    // Q6+ : la nappe en boucle prend le relais et tient jusqu'au clic « Question suivante ».
+    this._schedulePadHandoff(this.oneShotCache.get(conf?.letsPlay), LETS_PLAY_PAD_BY_LEVEL[level]);
+    return done;
   }
 
   playFinalAnswer(level) {
