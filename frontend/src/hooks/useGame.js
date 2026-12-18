@@ -193,6 +193,19 @@ export function useGame(navigate) {
   const overlayLevel = transitionLevel ?? currentLevel;
   const overlayMoney = MONEY_LEVELS[overlayLevel - 1] ?? MONEY_LEVELS[0];
 
+  // Temps écoulé : jingle de fin de chrono puis « goodbye », comme après une mauvaise réponse.
+  // Annulé si la partie repart (« Rejouer ») ou si l'on quitte l'écran avant la fin du jingle.
+  useEffect(() => {
+    if (gameState !== GAME_STATES.TIMEOUT) return undefined;
+    let cancelled = false;
+    soundManager.playTimeUp().then(() => {
+      if (!cancelled) soundManager.playGoodbye();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameState]);
+
   // Préchargement progressif : à chaque entrée sur un niveau, prépare aussi le suivant.
   // Couvre la progression normale et les sauts via le MoneyTree.
   useEffect(() => {
