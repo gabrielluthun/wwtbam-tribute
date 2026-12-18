@@ -31,7 +31,10 @@ export const INTRO_START_BUTTON_MS = 4200;
 export const LETSPLAY_MIN_MS = 2500;
 export const LETSPLAY_MAX_MS = 3500;
 export const SILENCE_BETWEEN_MS = 50;
+/** Délai entre l'apparition de « Question N pour X € » et le remplacement de la question (overlay opaque). */
 export const TRANSITION_OVERLAY_LEAD_MS = 700;
+/** Q6+ : délai entre l'apparition de « Question N pour X € » et le départ du Let's Play. */
+export const LETSPLAY_AFTER_OVERLAY_MS = 100;
 
 /** Révélation manuelle à partir de la question 6 */
 export const MANUAL_REVEAL_ENABLED = true;
