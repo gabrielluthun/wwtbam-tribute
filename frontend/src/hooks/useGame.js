@@ -11,10 +11,12 @@ import {
   DEFAULT_ANSWER_STATES,
   OUTCOME_MIN_MS,
   OUTCOME_MAX_MS,
+  OUTCOME_MAX_LAST_TIER_MS,
   LETSPLAY_MIN_MS,
   LETSPLAY_MAX_MS,
   SILENCE_BETWEEN_MS,
   TRANSITION_OVERLAY_LEAD_MS,
+  LETSPLAY_AFTER_OVERLAY_MS,
   MANUAL_REVEAL_ENABLED,
   INTRO_START_BUTTON_MS,
 } from '../game/gameConstants';
@@ -93,6 +95,8 @@ export function useGame(navigate) {
   const [currentPlayer, setCurrentPlayer] = useState(0);
   const [scores, setScores] = useState([0, 0]);
   const [showIntroStartButton, setShowIntroStartButton] = useState(false);
+  /** Le navigateur a refusé l'intro (page rechargée sans clic) : il faut la relancer depuis un clic. */
+  const [isIntroSoundBlocked, setIsIntroSoundBlocked] = useState(false);
 
   const clearIntroStartButtonTimer = useCallback(() => {
     if (introStartButtonTimerRef.current != null) {
@@ -103,8 +107,15 @@ export function useGame(navigate) {
 
   const startIntroSequence = useCallback(() => {
     setShowIntroStartButton(false);
+    setIsIntroSoundBlocked(false);
     clearIntroStartButtonTimer();
-    void soundManager.playStartGame();
+    void soundManager.playStartGame({
+      onBlocked: () => {
+        // Seul le bouton « Lancer l'intro » reste proposé : son clic rejoue toute la séquence.
+        clearIntroStartButtonTimer();
+        setIsIntroSoundBlocked(true);
+      },
+    });
     introStartButtonTimerRef.current = window.setTimeout(() => {
       setShowIntroStartButton(true);
       introStartButtonTimerRef.current = null;
@@ -184,6 +195,19 @@ export function useGame(navigate) {
   const overlayLevel = transitionLevel ?? currentLevel;
   const overlayMoney = MONEY_LEVELS[overlayLevel - 1] ?? MONEY_LEVELS[0];
 
+  // Temps écoulé : jingle de fin de chrono puis « goodbye », comme après une mauvaise réponse.
+  // Annulé si la partie repart (« Rejouer ») ou si l'on quitte l'écran avant la fin du jingle.
+  useEffect(() => {
+    if (gameState !== GAME_STATES.TIMEOUT) return undefined;
+    let cancelled = false;
+    soundManager.playTimeUp().then(() => {
+      if (!cancelled) soundManager.playGoodbye();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameState]);
+
   // Préchargement progressif : à chaque entrée sur un niveau, prépare aussi le suivant.
   // Couvre la progression normale et les sauts via le MoneyTree.
   useEffect(() => {
@@ -246,7 +270,10 @@ export function useGame(navigate) {
       if (milestoneWinFullLength) {
         await Promise.all([winPromise, sleep(OUTCOME_MIN_MS)]);
       } else {
-        await waitForSound(winPromise, OUTCOME_MIN_MS, OUTCOME_MAX_MS);
+        // Q6–Q9 / Q11–Q14 : la transition part dès la fin du jingle (fondu intégré au fichier) ;
+        // le plafond n'est qu'un filet de sécurité, plus long d'1 s pour le jingle de Q11–Q14.
+        const outcomeMaxMs = currentLevel >= 11 ? OUTCOME_MAX_LAST_TIER_MS : OUTCOME_MAX_MS;
+        await waitForSound(winPromise, OUTCOME_MIN_MS, outcomeMaxMs);
       }
       await sleep(SILENCE_BETWEEN_MS);
 
@@ -254,15 +281,25 @@ export function useGame(navigate) {
       soundManager.stopActiveStingers();
       setTransitionLevel(nextLevel);
       setGameState(GAME_STATES.TRANSITION);
-      await sleep(TRANSITION_OVERLAY_LEAD_MS);
+
+      // Q6+ : le Let's Play part LETSPLAY_AFTER_OVERLAY_MS après l'apparition de « Question N pour X € » ;
+      // la question suivante ne remplace l'actuelle qu'à TRANSITION_OVERLAY_LEAD_MS, une fois l'overlay opaque.
+      let letsPlayDone = null;
+      if (nextLevel >= 6) {
+        await sleep(LETSPLAY_AFTER_OVERLAY_MS);
+        letsPlayDone = waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
+        await sleep(TRANSITION_OVERLAY_LEAD_MS - LETSPLAY_AFTER_OVERLAY_MS);
+      } else {
+        await sleep(TRANSITION_OVERLAY_LEAD_MS);
+      }
       setCurrentLevel(nextLevel);
       resetRoundState();
       if (gameMode === 'multi') {
         setCurrentPlayer((prev) => (prev + 1) % 2);
       }
 
-      const letsPlayPromise = soundManager.playLetsPlay(nextLevel);
-      await waitForSound(letsPlayPromise, LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
+      // Q2–Q5 : pas de Let's Play, l'overlay reste LETSPLAY_MIN_MS comme avant.
+      await (letsPlayDone ?? waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS));
       await sleep(SILENCE_BETWEEN_MS);
 
       if (nextLevel >= 6) {
@@ -522,6 +559,8 @@ export function useGame(navigate) {
     isAwaitingNextQuestionClick,
     showIntroStartButton,
     handleBeginIntroGame,
+    isIntroSoundBlocked,
+    handlePlayIntroSound: startIntroSequence,
     masterVolume,
     setMasterVolume,
     isMuted: masterVolume <= 0,

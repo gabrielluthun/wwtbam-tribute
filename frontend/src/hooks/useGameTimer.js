@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { soundManager } from '../utils/sounds';
 import { GAME_STATES } from '../game/gameConstants';
 
 /**
- * Timer de question : décompte et son de fin (time up).
+ * Timer de question : décompte jusqu'à l'état TIMEOUT (le son de fin est joué par useGame).
  * `holdTimer` : gèle le décompte (ex. réponses pas encore toutes affichées).
  */
 export function useGameTimer({ gameState, setGameState, currentLevel, holdTimer = false }) {
@@ -29,7 +28,6 @@ export function useGameTimer({ gameState, setGameState, currentLevel, holdTimer 
         if (prev <= 1) {
           clearInterval(timerRef.current);
           timerRef.current = null;
-          soundManager.playTimeUp();
           setGameState(GAME_STATES.TIMEOUT);
           return 0;
         }

@@ -48,6 +48,8 @@ export const Game = () => {
     isAwaitingNextQuestionClick,
     showIntroStartButton,
     handleBeginIntroGame,
+    isIntroSoundBlocked,
+    handlePlayIntroSound,
     masterVolume,
     setMasterVolume,
     isMuted,
@@ -149,6 +151,7 @@ export const Game = () => {
       if (gameState === GAME_STATES.PLAYING && !allAnswersRevealed) handleRevealNextAnswer();
       else if (gameState === GAME_STATES.AWAITING_REVEAL) handleRevealAnswer();
       else if (gameState === GAME_STATES.TRANSITION && isAwaitingNextQuestionClick) handleContinueToNextQuestion();
+      else if (gameState === GAME_STATES.INTRO && isIntroSoundBlocked) handlePlayIntroSound();
       else if (gameState === GAME_STATES.INTRO && showIntroStartButton) handleBeginIntroGame();
       else handled = false;
 
@@ -165,10 +168,12 @@ export const Game = () => {
     allAnswersRevealed,
     isAwaitingNextQuestionClick,
     showIntroStartButton,
+    isIntroSoundBlocked,
     handleRevealNextAnswer,
     handleRevealAnswer,
     handleContinueToNextQuestion,
     handleBeginIntroGame,
+    handlePlayIntroSound,
   ]);
 
   if (!currentQuestion) {
@@ -608,6 +613,18 @@ export const Game = () => {
                 </p>
               )}
             </motion.div>
+            {/* Page rechargée : le navigateur a refusé l'intro sans clic préalable, on la relance d'ici. */}
+            {gameState === GAME_STATES.INTRO && isIntroSoundBlocked && (
+              <button
+                type="button"
+                className={`${OVERLAY_CTA_CLASSES} inline-flex items-center gap-2`}
+                onClick={handlePlayIntroSound}
+                data-testid="play-intro-sound-btn"
+              >
+                <Volume2 size={20} />
+                Lancer l'intro
+              </button>
+            )}
             {gameState === GAME_STATES.INTRO && showIntroStartButton && (
               <button
                 type="button"
