@@ -362,8 +362,9 @@ class SoundManager {
   /**
    * One-shot : promesse résolue à la fin du fichier ou sur erreur.
    * outcomeCapSec : optionnel, coupe la lecture après N s si la piste est plus longue.
+   * onBlocked : optionnel, appelé si le navigateur refuse la lecture faute de clic préalable.
    */
-  _playOnce(src, { volume, stopOthers = false, outcomeCapSec = null } = {}) {
+  _playOnce(src, { volume, stopOthers = false, outcomeCapSec = null, onBlocked = null } = {}) {
     return new Promise((resolve) => {
       if (!src || this.volume <= 0) return resolve();
       try {
@@ -411,7 +412,10 @@ class SoundManager {
         this.oneshots.add(audio);
         audio.play()
           .then(() => { armCapIfNeeded(); })
-          .catch(() => cleanup());
+          .catch((err) => {
+            if (err?.name === 'NotAllowedError' && typeof onBlocked === 'function') onBlocked();
+            cleanup();
+          });
       } catch (_) {
         resolve();
       }
@@ -524,10 +528,12 @@ class SoundManager {
   /**
    * Intro « pour 200 € » (VO start-game). Coupe aussi le bed encore actif : la musique de départ
    * volontaire (quitter1/2) continuait sous l’intro après « Rejouer ».
+   * @param {{ onBlocked?: () => void }} [options] onBlocked : lecture refusée par le navigateur
+   *   (page rechargée, aucun clic encore) — l’intro doit être relancée depuis un clic.
    */
-  playStartGame() {
+  playStartGame({ onBlocked = null } = {}) {
     this.stopBed();
-    return this._playOnce(SFX.startGame, { stopOthers: true });
+    return this._playOnce(SFX.startGame, { stopOthers: true, onBlocked });
   }
 
   playFiftyFifty()   { return this._playOnce(SFX.fiftyFifty); }
