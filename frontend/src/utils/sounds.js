@@ -170,7 +170,7 @@ class SoundManager {
     /** Départ volontaire (quitter1/2) : même échelle que les SFX, plus fort que les beds de question. */
     this.walkAwayBedVolume = 1;
     this.initialized = false;
-    /** Fondus en cours : élément audio → fonction qui termine le fondu (arrêt net). */
+    /** Fondus en cours : élément audio → { complete, cancel } (terminer net / abandonner). */
     this._fades = new Map();
   }
 
@@ -293,7 +293,8 @@ class SoundManager {
    */
   _fadeOutAndStop(audio, durationMs) {
     if (!audio) return Promise.resolve();
-    this._finishFade(audio);
+    // Repart du volume courant si un autre fondu était en cours (pas de saut de volume).
+    this._cancelFade(audio);
     const stop = () => {
       try {
         audio.pause();
@@ -304,35 +305,56 @@ class SoundManager {
       stop();
       return Promise.resolve();
     }
+    return this._rampVolume(audio, 0, durationMs, stop);
+  }
+
+  /**
+   * Fait glisser le volume de `audio` jusqu'à `to` en `durationMs`, puis appelle `onComplete`.
+   * Le fondu peut être terminé net (`_finishFade` : volume final + onComplete) ou abandonné
+   * (`_cancelFade` : le volume reste où il en est).
+   * @returns {Promise<void>} résolue quand le fondu est terminé ou abandonné
+   */
+  _rampVolume(audio, to, durationMs, onComplete = null) {
+    this._cancelFade(audio);
     return new Promise((resolve) => {
       const from = audio.volume;
       const startedAt = Date.now();
       let intervalId = null;
-      const finish = () => {
+      const end = () => {
         clearInterval(intervalId);
         this._fades.delete(audio);
-        stop();
         resolve();
+      };
+      const complete = () => {
+        end();
+        try {
+          audio.volume = to;
+        } catch (_) { /* ignore */ }
+        if (onComplete) onComplete();
       };
       intervalId = window.setInterval(() => {
         const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
         try {
-          audio.volume = from * (1 - progress);
+          audio.volume = from + (to - from) * progress;
         } catch (_) { /* ignore */ }
-        if (progress >= 1) finish();
+        if (progress >= 1) complete();
       }, FADE_TICK_MS);
-      this._fades.set(audio, finish);
+      this._fades.set(audio, { complete, cancel: end });
     });
   }
 
-  /** Termine net le fondu en cours sur `audio`, s'il y en a un. */
+  /** Termine net le fondu en cours sur `audio` (volume final atteint d'un coup), s'il y en a un. */
   _finishFade(audio) {
-    const finish = this._fades.get(audio);
-    if (finish) finish();
+    this._fades.get(audio)?.complete();
+  }
+
+  /** Abandonne le fondu en cours sur `audio` : le volume reste où il en est. */
+  _cancelFade(audio) {
+    this._fades.get(audio)?.cancel();
   }
 
   _finishAllFades() {
-    Array.from(this._fades.values()).forEach((finish) => finish());
+    Array.from(this._fades.values()).forEach((fade) => fade.complete());
   }
 
   /**
