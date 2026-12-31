@@ -1,10 +1,11 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Volume2, VolumeX, Home, RotateCcw, Clock, Eye } from 'lucide-react';
+import { Volume2, VolumeX, Home, RotateCcw, Clock, Eye, Play, Flag } from 'lucide-react';
 import { AnswerButton } from '../components/AnswerButton';
 import { MoneyTree } from '../components/MoneyTree';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { ContinueBadge } from '../components/ContinueBadge';
 import { Jokers, PhoneFriendDialog, AudienceResults } from '../components/Jokers';
 import { TimerDisplay } from '../components/TimerDisplay';
 import { StageLighting } from '../components/stage/StageLighting';
@@ -12,6 +13,13 @@ import { Confetti } from '../components/stage/Confetti';
 import { MONEY_LEVELS, ANSWER_LETTERS, formatEuro } from '../utils/gameData';
 import { useGame } from '../hooks/useGame';
 import { GAME_STATES } from '../game/gameConstants';
+import {
+  TOTAL_LEVELS,
+  formatErrorCount,
+  isSeriesSummary,
+  getContinueConfirmCopy,
+  getSeriesScore,
+} from '../game/continueAfterError';
 
 /** Boutons d’action sur l’overlay intro / transition (même style). */
 const OVERLAY_CTA_CLASSES =
@@ -79,6 +87,11 @@ export const Game = () => {
     toggleMute,
     handleWalkAway,
     handleRestart,
+    isContinueMode,
+    errorCount,
+    frozenGain,
+    canContinue,
+    handleContinueAfterError,
   } = useGame(navigate);
 
   const openHomeConfirm = useCallback(() => setConfirmAction('home'), []);
@@ -87,15 +100,26 @@ export const Game = () => {
     setConfirmAction('walkaway');
   }, [gameState]);
 
+  const openContinueConfirm = useCallback(() => {
+    if (!canContinue) return;
+    setConfirmAction('continue');
+  }, [canContinue]);
+
+  const openRestartConfirm = useCallback(() => setConfirmAction('restart'), []);
+
   const closeConfirmModal = useCallback(() => setConfirmAction(null), []);
   const confirmCurrentAction = useCallback(() => {
     if (confirmAction === 'home') {
       navigate('/');
     } else if (confirmAction === 'walkaway') {
       handleWalkAway();
+    } else if (confirmAction === 'continue') {
+      handleContinueAfterError();
+    } else if (confirmAction === 'restart') {
+      handleRestart();
     }
     setConfirmAction(null);
-  }, [confirmAction, navigate, handleWalkAway]);
+  }, [confirmAction, navigate, handleWalkAway, handleContinueAfterError, handleRestart]);
 
   const closeMoneyTree = useCallback(() => setShowMoneyTree(false), [setShowMoneyTree]);
   const openMoneyTree = useCallback(() => setShowMoneyTree(true), [setShowMoneyTree]);
@@ -104,11 +128,22 @@ export const Game = () => {
     [setMasterVolume],
   );
 
-  const confirmTitle = confirmAction === 'home' ? 'Retourner au menu ?' : 'Partir avec vos gains ?';
-  const confirmDescription = confirmAction === 'home'
-    ? 'Vous allez quitter la partie en cours.'
-    : `Vous allez repartir avec ${currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}.`;
-  const confirmButtonLabel = confirmAction === 'home' ? 'Oui, quitter' : 'Oui, partir';
+  const frozenGainDisplay = formatEuro(frozenGain ?? 0);
+  let confirmTitle = 'Partir avec vos gains ?';
+  let confirmDescription = `Vous allez repartir avec ${currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}.`;
+  let confirmButtonLabel = 'Oui, partir';
+  if (confirmAction === 'home') {
+    confirmTitle = 'Retourner au menu ?';
+    confirmDescription = 'Vous allez quitter la partie en cours.';
+    confirmButtonLabel = 'Oui, quitter';
+  } else if (confirmAction === 'continue') {
+    ({ title: confirmTitle, description: confirmDescription, confirmLabel: confirmButtonLabel } =
+      getContinueConfirmCopy({ isContinueMode, frozenGainDisplay, errorCount }));
+  } else if (confirmAction === 'restart') {
+    confirmTitle = 'Rejouer ?';
+    confirmDescription = 'La partie recommencera de zéro : retour à la question 1, gains et jokers remis à zéro.';
+    confirmButtonLabel = 'Oui, rejouer';
+  }
 
   // --- Immersion : phase de lumière, pyramide au verdict, confettis de palier ---
   const hasWrongAnswer = answerStates.includes('wrong');
@@ -188,20 +223,30 @@ export const Game = () => {
 
   if (gameState === GAME_STATES.LOST || gameState === GAME_STATES.WON || gameState === GAME_STATES.MILLION || gameState === GAME_STATES.TIMEOUT) {
     const validatedAmount = currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].amount : 0;
-    const isLoss = gameState === GAME_STATES.LOST || gameState === GAME_STATES.TIMEOUT;
+    // Bilan : fin d'une série continuée (Q15 réussie, ratée ou temps écoulé).
+    const showSummary = isSeriesSummary({ isContinueMode, gameState, level: currentLevel });
+    const isLoss = !showSummary && (gameState === GAME_STATES.LOST || gameState === GAME_STATES.TIMEOUT);
     // amountTo : gain final. amountFrom : montant acquis avant l'erreur (affiché barré en cas de perte).
+    // En mode continuer, le gain est figé depuis la 1re erreur : plus de montant barré.
     let amountFrom = 0;
     let amountTo = guaranteedMoney.amount;
-    if (gameState === GAME_STATES.MILLION) amountTo = MONEY_LEVELS[14].amount;
+    if (showSummary || (isLoss && isContinueMode)) amountTo = frozenGain ?? 0;
+    else if (gameState === GAME_STATES.MILLION) amountTo = MONEY_LEVELS[14].amount;
     else if (gameState === GAME_STATES.WON) amountTo = validatedAmount;
     else amountFrom = validatedAmount;
-    const showsDrop = isLoss && amountFrom !== amountTo;
+    const showsDrop = isLoss && !isContinueMode && amountFrom !== amountTo;
+    const showsErrorCount = isLoss && isContinueMode;
+    const summaryScore = getSeriesScore(errorCount);
+
+    let stageEndPhase = 'correct';
+    if (showSummary) stageEndPhase = 'idle';
+    else if (isLoss) stageEndPhase = 'wrong';
 
     return (
       <div className="min-h-screen relative w-full max-w-full overflow-x-hidden flex items-center justify-center p-6">
         <div className="game-fixed-bg" />
-        <StageLighting level={currentLevel} phase={isLoss ? 'wrong' : 'correct'} />
-        {gameState === GAME_STATES.MILLION && <Confetti mode="rain" count={220} />}
+        <StageLighting level={currentLevel} phase={stageEndPhase} />
+        {gameState === GAME_STATES.MILLION && !showSummary && <Confetti mode="rain" count={220} />}
         {gameState === GAME_STATES.WON && amountTo > 0 && <Confetti mode="burst" burstKey={currentLevel} />}
 
         <motion.div
@@ -210,7 +255,18 @@ export const Game = () => {
           animate={{ scale: 1, opacity: 1 }}
           data-testid="game-over-screen"
         >
-          {gameState === GAME_STATES.MILLION ? (
+          {showSummary ? (
+            <>
+              <Flag className="mx-auto text-[#00E5FF] mb-3" size={56} />
+              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black font-['Chivo'] text-[#00E5FF] mb-3">
+                Fin de la partie{' '}!
+              </h1>
+              <p className="text-white text-xl sm:text-3xl font-bold mb-6" data-testid="series-summary">
+                {summaryScore.correctCount} / {TOTAL_LEVELS} bonnes réponses • {formatErrorCount(summaryScore.errorCount)}
+              </p>
+              <p className="text-[#D6D6E2] text-lg sm:text-2xl mb-4">Vous repartez avec</p>
+            </>
+          ) : gameState === GAME_STATES.MILLION ? (
             <>
               <motion.h1
                 className="text-5xl sm:text-6xl lg:text-7xl font-black font-['Chivo'] text-[#FFD700] mb-3 text-glow-gold"
@@ -252,7 +308,7 @@ export const Game = () => {
           )}
 
           <span
-            className={`block max-w-full text-6xl sm:text-8xl lg:text-[168px] leading-none font-black font-['Chivo'] text-[#FFD700] text-glow-gold tabular-nums break-words ${showsDrop ? 'mb-4' : 'mb-10'}`}
+            className={`block max-w-full text-6xl sm:text-8xl lg:text-[168px] leading-none font-black font-['Chivo'] text-[#FFD700] text-glow-gold tabular-nums break-words ${showsDrop || showsErrorCount ? 'mb-4' : 'mb-10'}`}
             data-testid="final-amount"
           >
             {formatEuro(amountTo)}
@@ -260,6 +316,11 @@ export const Game = () => {
           {showsDrop && (
             <p className="text-[#D6D6E2] text-base sm:text-xl lg:text-2xl mb-10" data-testid="lost-amount">
               au lieu de <span className="line-through decoration-[#FF5A5A] decoration-[3px]">{formatEuro(amountFrom)}</span>
+            </p>
+          )}
+          {showsErrorCount && (
+            <p className="text-[#FF5A5A] text-base sm:text-xl lg:text-2xl font-semibold mb-10" data-testid="error-count">
+              {formatErrorCount(errorCount)}
             </p>
           )}
 
@@ -278,12 +339,22 @@ export const Game = () => {
           <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
             <button
               className="btn-primary flex items-center justify-center gap-3 text-lg lg:text-xl px-10 py-4"
-              onClick={handleRestart}
+              onClick={openRestartConfirm}
               data-testid="restart-btn"
             >
               <RotateCcw size={22} />
               Rejouer
             </button>
+            {canContinue && !showSummary && (
+              <button
+                className="btn-primary flex items-center justify-center gap-3 text-lg lg:text-xl px-10 py-4"
+                onClick={openContinueConfirm}
+                data-testid="continue-btn"
+              >
+                <Play size={22} />
+                Continuer
+              </button>
+            )}
             <button
               className="btn-secondary flex items-center justify-center gap-3 text-lg lg:text-xl px-9 py-4"
               onClick={openHomeConfirm}
@@ -396,14 +467,23 @@ export const Game = () => {
                 </div>
               )}
 
-              <button
-                className="btn-secondary text-sm hidden lg:flex"
-                onClick={openWalkAwayConfirm}
-                disabled={gameState !== GAME_STATES.PLAYING}
-                data-testid="walk-away-btn"
-              >
-                Partir avec {currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}
-              </button>
+              {isContinueMode ? (
+                <ContinueBadge
+                  frozenGain={frozenGain}
+                  errorCount={errorCount}
+                  className="max-lg:!hidden"
+                  testId="continue-badge"
+                />
+              ) : (
+                <button
+                  className="btn-secondary text-sm hidden lg:flex"
+                  onClick={openWalkAwayConfirm}
+                  disabled={gameState !== GAME_STATES.PLAYING}
+                  data-testid="walk-away-btn"
+                >
+                  Partir avec {currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -555,14 +635,23 @@ export const Game = () => {
       </div>
 
       <div className="mobile-action-bar lg:hidden">
-        <button
-          className="btn-secondary text-sm flex-1"
-          onClick={openWalkAwayConfirm}
-          disabled={gameState !== GAME_STATES.PLAYING}
-          data-testid="walk-away-btn-mobile"
-        >
-          Partir avec {currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}
-        </button>
+        {isContinueMode ? (
+          <ContinueBadge
+            frozenGain={frozenGain}
+            errorCount={errorCount}
+            compact
+            testId="continue-badge-mobile"
+          />
+        ) : (
+          <button
+            className="btn-secondary text-sm flex-1"
+            onClick={openWalkAwayConfirm}
+            disabled={gameState !== GAME_STATES.PLAYING}
+            data-testid="walk-away-btn-mobile"
+          >
+            Partir avec {currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}
+          </button>
+        )}
         <button
           className="btn-secondary text-sm"
           onClick={openMoneyTree}
@@ -607,7 +696,8 @@ export const Game = () => {
               >
                 {`Pour ${overlayMoney.display}`}
               </motion.h1>
-              {overlayMoney.checkpoint && gameState === GAME_STATES.TRANSITION && (
+              {/* Mode continuer : le gain est figé, plus rien n'est garanti. */}
+              {overlayMoney.checkpoint && gameState === GAME_STATES.TRANSITION && !isContinueMode && (
                 <p className="text-[#00E5FF] text-sm sm:text-base mt-6 uppercase tracking-widest">
                   Palier garanti
                 </p>

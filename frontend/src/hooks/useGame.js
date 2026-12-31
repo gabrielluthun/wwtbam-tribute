@@ -22,6 +22,7 @@ import {
 } from '../game/gameConstants';
 import { sleep, waitForSound } from '../game/gameAudio';
 import { pickTwoWrongAnswersToEliminate } from '../game/jokerUtils';
+import { canOfferContinue } from '../game/continueAfterError';
 import { useGameTimer } from './useGameTimer';
 
 const GAME_MASTER_VOLUME_KEY = 'gameMasterVolume';
@@ -97,6 +98,13 @@ export function useGame(navigate) {
   const [showIntroStartButton, setShowIntroStartButton] = useState(false);
   /** Le navigateur a refusé l'intro (page rechargée sans clic) : il faut la relancer depuis un clic. */
   const [isIntroSoundBlocked, setIsIntroSoundBlocked] = useState(false);
+
+  /** « Continuer après une erreur » (solo) : actif dès le 1er Continuer confirmé. */
+  const [isContinueMode, setIsContinueMode] = useState(false);
+  /** Erreurs (mauvaises réponses + temps écoulés) de la série en cours. */
+  const [errorCount, setErrorCount] = useState(0);
+  /** Gain retenu à la 1re erreur ; null tant qu'aucune erreur. */
+  const [frozenGain, setFrozenGain] = useState(null);
 
   const clearIntroStartButtonTimer = useCallback(() => {
     if (introStartButtonTimerRef.current != null) {
@@ -208,6 +216,15 @@ export function useGame(navigate) {
     };
   }, [gameState]);
 
+  // Solo : chaque mauvaise réponse ou temps écoulé compte une erreur ; la 1re fige le gain garanti.
+  const guaranteedAmount = guaranteedMoney.amount;
+  useEffect(() => {
+    const isError = gameState === GAME_STATES.LOST || gameState === GAME_STATES.TIMEOUT;
+    if (!isError || gameMode !== 'solo') return;
+    setErrorCount((n) => n + 1);
+    setFrozenGain((gain) => gain ?? guaranteedAmount);
+  }, [gameState, gameMode, guaranteedAmount]);
+
   // Préchargement progressif : à chaque entrée sur un niveau, prépare aussi le suivant.
   // Couvre la progression normale et les sauts via le MoneyTree.
   useEffect(() => {
@@ -236,6 +253,53 @@ export function useGame(navigate) {
     },
     [gameState, allAnswersRevealed, eliminatedAnswers, setTimerPaused],
   );
+
+  /**
+   * Passage à la question `nextLevel` : overlay « Question N pour X € », Let's Play, puis
+   * « Question suivante » dès Q6. Partagé par la bonne réponse et par « Continuer » après une erreur.
+   */
+  const runTransitionToLevel = useCallback(async (nextLevel) => {
+    soundManager.stopActiveStingers();
+    setTransitionLevel(nextLevel);
+    setGameState(GAME_STATES.TRANSITION);
+
+    // Q6+ : le Let's Play part LETSPLAY_AFTER_OVERLAY_MS après l'apparition de « Question N pour X € » ;
+    // la question suivante ne remplace l'actuelle qu'à TRANSITION_OVERLAY_LEAD_MS, une fois l'overlay opaque.
+    let letsPlayDone = null;
+    if (nextLevel >= 6) {
+      await sleep(LETSPLAY_AFTER_OVERLAY_MS);
+      letsPlayDone = waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
+      await sleep(TRANSITION_OVERLAY_LEAD_MS - LETSPLAY_AFTER_OVERLAY_MS);
+    } else {
+      await sleep(TRANSITION_OVERLAY_LEAD_MS);
+    }
+    setCurrentLevel(nextLevel);
+    resetRoundState();
+    if (gameMode === 'multi') {
+      setCurrentPlayer((prev) => (prev + 1) % 2);
+    }
+
+    // Q2–Q5 : pas de Let's Play, l'overlay reste LETSPLAY_MIN_MS comme avant.
+    await (letsPlayDone ?? waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS));
+    await sleep(SILENCE_BETWEEN_MS);
+
+    if (nextLevel >= 6) {
+      setIsAwaitingNextQuestionClick(true);
+      await new Promise((resolve) => {
+        nextQuestionResolverRef.current = resolve;
+      });
+      nextQuestionResolverRef.current = null;
+      setIsAwaitingNextQuestionClick(false);
+      // Q6+ : bed de la question suivante tout de suite, puis coupe net win / let’s play encore actifs.
+      soundManager.startQuestionBedAfterTransition(nextLevel);
+    } else {
+      soundManager.playBed(nextLevel);
+    }
+
+    setGameState(GAME_STATES.PLAYING);
+    setTransitionLevel(null);
+    setTimerPaused(false);
+  }, [gameMode, resetRoundState, setTimerPaused]);
 
   const handleConfirmAnswer = useCallback(async () => {
     if (gameState !== GAME_STATES.SELECTED || selectedAnswer === null) return;
@@ -277,47 +341,7 @@ export function useGame(navigate) {
       }
       await sleep(SILENCE_BETWEEN_MS);
 
-      const nextLevel = currentLevel + 1;
-      soundManager.stopActiveStingers();
-      setTransitionLevel(nextLevel);
-      setGameState(GAME_STATES.TRANSITION);
-
-      // Q6+ : le Let's Play part LETSPLAY_AFTER_OVERLAY_MS après l'apparition de « Question N pour X € » ;
-      // la question suivante ne remplace l'actuelle qu'à TRANSITION_OVERLAY_LEAD_MS, une fois l'overlay opaque.
-      let letsPlayDone = null;
-      if (nextLevel >= 6) {
-        await sleep(LETSPLAY_AFTER_OVERLAY_MS);
-        letsPlayDone = waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS);
-        await sleep(TRANSITION_OVERLAY_LEAD_MS - LETSPLAY_AFTER_OVERLAY_MS);
-      } else {
-        await sleep(TRANSITION_OVERLAY_LEAD_MS);
-      }
-      setCurrentLevel(nextLevel);
-      resetRoundState();
-      if (gameMode === 'multi') {
-        setCurrentPlayer((prev) => (prev + 1) % 2);
-      }
-
-      // Q2–Q5 : pas de Let's Play, l'overlay reste LETSPLAY_MIN_MS comme avant.
-      await (letsPlayDone ?? waitForSound(soundManager.playLetsPlay(nextLevel), LETSPLAY_MIN_MS, LETSPLAY_MAX_MS));
-      await sleep(SILENCE_BETWEEN_MS);
-
-      if (nextLevel >= 6) {
-        setIsAwaitingNextQuestionClick(true);
-        await new Promise((resolve) => {
-          nextQuestionResolverRef.current = resolve;
-        });
-        nextQuestionResolverRef.current = null;
-        setIsAwaitingNextQuestionClick(false);
-        // Q6+ : bed de la question suivante tout de suite, puis coupe net win / let’s play encore actifs.
-        soundManager.startQuestionBedAfterTransition(nextLevel);
-      } else {
-        soundManager.playBed(nextLevel);
-      }
-
-      setGameState(GAME_STATES.PLAYING);
-      setTransitionLevel(null);
-      setTimerPaused(false);
+      await runTransitionToLevel(currentLevel + 1);
     } else {
       setAnswerStates((prev) =>
         prev.map((s, i) => {
@@ -349,8 +373,7 @@ export function useGame(navigate) {
     currentPlayer,
     guaranteedMoney,
     isManualRevealActive,
-    resetRoundState,
-    setTimerPaused,
+    runTransitionToLevel,
   ]);
 
   const handleContinueToNextQuestion = useCallback(() => {
@@ -523,7 +546,22 @@ export function useGame(navigate) {
     setGameState(GAME_STATES.WON);
   }, [gameMode, currentPlayer, currentLevel]);
 
+  const canContinue =
+    (gameState === GAME_STATES.LOST || gameState === GAME_STATES.TIMEOUT) &&
+    canOfferContinue({ gameMode, level: currentLevel });
+
+  // La transition coupe goodbye / jingle de fin de chrono (stopActiveStingers), et quitter TIMEOUT
+  // annule le goodbye encore en attente.
+  const handleContinueAfterError = useCallback(() => {
+    if (!canContinue) return;
+    setIsContinueMode(true);
+    void runTransitionToLevel(currentLevel + 1);
+  }, [canContinue, currentLevel, runTransitionToLevel]);
+
   const handleRestart = useCallback(() => {
+    setIsContinueMode(false);
+    setErrorCount(0);
+    setFrozenGain(null);
     setCurrentLevel(1);
     setTransitionLevel(null);
     resetRoundState();
@@ -590,5 +628,10 @@ export function useGame(navigate) {
     toggleMute,
     handleWalkAway,
     handleRestart,
+    isContinueMode,
+    errorCount,
+    frozenGain,
+    canContinue,
+    handleContinueAfterError,
   };
 }
