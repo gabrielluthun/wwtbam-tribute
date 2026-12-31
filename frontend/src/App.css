@@ -665,6 +665,108 @@ button {
   padding: 0.625rem 0.875rem;
 }
 
+/* Mode continuer : plaque en losange allongé (forme des réponses du jeu) à la place de « Partir avec ».
+   Le contour dégradé cyan → or est la plaque extérieure, visible sur 2px autour de la plaque intérieure. */
+/* La lueur est portée par le conteneur : un clip-path découperait aussi le drop-shadow. */
+.continue-badge {
+  --badge-point: 16px;
+  display: flex;
+  filter: drop-shadow(0 0 10px rgba(255, 215, 0, 0.2));
+}
+
+.continue-badge-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px;
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.7) 0%, rgba(255, 215, 0, 0.85) 100%);
+  clip-path: polygon(var(--badge-point) 0, calc(100% - var(--badge-point)) 0, 100% 50%, calc(100% - var(--badge-point)) 100%, var(--badge-point) 100%, 0 50%);
+}
+
+.continue-badge-inner {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 0.375rem calc(var(--badge-point) + 0.5rem);
+  background: linear-gradient(180deg, rgba(26, 26, 58, 0.96) 0%, rgba(11, 11, 26, 0.98) 100%);
+  clip-path: polygon(calc(var(--badge-point) - 1px) 0, calc(100% - var(--badge-point) + 1px) 0, 100% 50%, calc(100% - var(--badge-point) + 1px) 100%, calc(var(--badge-point) - 1px) 100%, 0 50%);
+}
+
+.continue-badge-hex {
+  flex-shrink: 0;
+  width: 26px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Chivo', sans-serif;
+  font-weight: 900;
+  font-size: 0.875rem;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.continue-badge-hex--gold {
+  background: linear-gradient(135deg, #FFD700 0%, #FFA000 100%);
+  color: #000;
+}
+
+.continue-badge-hex--red {
+  background: linear-gradient(135deg, #FF5A5A 0%, #C62828 100%);
+  color: #fff;
+}
+
+.continue-badge-label {
+  font-size: 0.6875rem;
+  color: #00E5FF;
+  letter-spacing: 0.04em;
+}
+
+.continue-badge-label--errors {
+  font-size: 0.8125rem;
+  color: #D6D6E2;
+}
+
+.continue-badge-amount {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 900;
+  font-size: 1.0625rem;
+  color: #FFD700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12px rgba(255, 215, 0, 0.35);
+}
+
+.continue-badge-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 0.125rem 0.125rem;
+  background: linear-gradient(180deg, transparent, rgba(0, 229, 255, 0.45), transparent);
+}
+
+/* Barre mobile : même plaque, resserrée, sur toute la largeur disponible. */
+.continue-badge--compact {
+  --badge-point: 12px;
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.continue-badge--compact .continue-badge-inner {
+  min-height: 40px;
+  gap: 0.5rem;
+  padding: 0.25rem calc(var(--badge-point) + 0.25rem);
+}
+
+.continue-badge--compact .continue-badge-hex {
+  width: 22px;
+  height: 24px;
+  font-size: 0.75rem;
+}
+
+.continue-badge--compact .continue-badge-amount {
+  font-size: 0.9375rem;
+}
+
 /* Grand écran : « Partir avec » est dans l'en-tête et la pyramide est visible, la barre du bas ferait doublon.
    (Défini ici car `display: flex` ci-dessus écrase la classe Tailwind `lg:hidden`.) */
 @media (min-width: 1024px) {
