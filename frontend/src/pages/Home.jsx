@@ -1,12 +1,15 @@
 import { motion } from 'framer-motion';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, Users, Info } from 'lucide-react';
+import { Play, Users, Info, Sparkles } from 'lucide-react';
 import { HomeHowToPlayModal } from '../components/home/HomeHowToPlayModal';
+import { HomeChangelogModal } from '../components/home/HomeChangelogModal';
+import { CURRENT_VERSION } from '../utils/changelog';
 
 export const Home = () => {
   const navigate = useNavigate();
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
+  const [isChangelogOpen, setIsChangelogOpen] = useState(false);
 
   return (
     <div className="min-h-screen studio-bg flex flex-col items-center justify-center p-6">
@@ -143,11 +146,30 @@ export const Home = () => {
         >
           Created by gabri_ailes and Shivii, just for fun :D
         </motion.p>
+
+        <motion.button
+          type="button"
+          className="changelog-link mt-2"
+          onClick={() => setIsChangelogOpen(true)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 1.4 }}
+          data-testid="open-changelog-btn"
+        >
+          <Sparkles size={14} className="text-[#FFD700]" aria-hidden="true" />
+          <span className="changelog-link-version">{CURRENT_VERSION}</span>
+          <span aria-hidden="true">·</span>
+          Nouveautés
+        </motion.button>
       </div>
 
       <HomeHowToPlayModal
         isOpen={isHowToPlayOpen}
         onClose={() => setIsHowToPlayOpen(false)}
+      />
+      <HomeChangelogModal
+        isOpen={isChangelogOpen}
+        onClose={() => setIsChangelogOpen(false)}
       />
     </div>
   );
