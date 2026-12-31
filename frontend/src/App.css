@@ -485,6 +485,241 @@
 }
 
 /* ==========================================================================
+   MODALE "NOUVEAUTÉS" (HomeChangelogModal.jsx) — frise des versions
+   Pastilles hexagonales comme les lettres des réponses : or = version actuelle,
+   cyan = versions passées, gris = prototype jamais mis en ligne.
+   ========================================================================== */
+.changelog-modal {
+  width: min(760px, 100%);
+}
+
+.changelog-timeline {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem 0 0;
+  display: grid;
+  gap: 1.35rem;
+}
+
+/* Fil de la frise, derrière les pastilles : de l'or (aujourd'hui) vers le gris (les débuts). */
+.changelog-timeline::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 0.75rem;
+  bottom: 0.75rem;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(255, 215, 0, 0.7) 0%, rgba(0, 229, 255, 0.4) 18%, rgba(0, 229, 255, 0.25) 85%, rgba(176, 176, 192, 0.25) 100%);
+}
+
+.changelog-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 0.9rem;
+}
+
+.changelog-marker {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 32px;
+  margin-top: 0.05rem;
+  background: linear-gradient(135deg, #00E5FF 0%, #0091A8 100%);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+/* Versions passées : hexagone évidé (contour cyan, cœur sombre). */
+.changelog-marker::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  background: #10102a;
+  clip-path: inherit;
+}
+
+.changelog-entry.is-current .changelog-marker {
+  background: linear-gradient(135deg, #FFD700 0%, #FFA000 100%);
+}
+
+.changelog-entry.is-current .changelog-marker::after {
+  inset: 9px;
+  background: #10102a;
+}
+
+.changelog-entry.is-prototype .changelog-marker {
+  background: linear-gradient(135deg, #8A8FA8 0%, #5A5E72 100%);
+}
+
+.changelog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  color: #b5bbd3;
+  font-size: 0.88rem;
+}
+
+.changelog-version {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 900;
+  font-size: 1rem;
+  color: #00E5FF;
+  font-variant-numeric: tabular-nums;
+}
+
+.changelog-entry.is-current .changelog-version {
+  color: #FFD700;
+  text-shadow: 0 0 12px rgba(255, 215, 0, 0.35);
+}
+
+.changelog-entry.is-prototype .changelog-version {
+  color: #B0B0C0;
+}
+
+.changelog-pill {
+  border-radius: 9999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid;
+}
+
+.changelog-pill--current {
+  color: #FFD700;
+  border-color: rgba(255, 215, 0, 0.45);
+  background: rgba(255, 215, 0, 0.1);
+}
+
+.changelog-pill--prototype {
+  color: #c4c8da;
+  border-color: rgba(176, 176, 192, 0.35);
+  background: rgba(176, 176, 192, 0.08);
+}
+
+.changelog-title {
+  margin: 0.2rem 0 0.25rem;
+  color: #fff;
+  font-family: 'Chivo', sans-serif;
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+
+.changelog-summary {
+  color: #d8d8e8;
+  font-size: 0.96rem;
+  line-height: 1.5;
+}
+
+.changelog-toggle {
+  margin-top: 0.35rem;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0;
+  background: transparent;
+  color: #00E5FF;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.changelog-toggle:hover {
+  color: #9befff;
+}
+
+.changelog-toggle:focus-visible {
+  outline: 2px solid #FFD700;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.changelog-toggle .home-help-chevron {
+  color: inherit;
+}
+
+.changelog-details {
+  overflow: hidden;
+}
+
+.changelog-details-inner {
+  margin-top: 0.35rem;
+  padding: 0.7rem 0.9rem 0.8rem;
+  display: grid;
+  gap: 0.8rem;
+  border-left: 2px solid rgba(0, 229, 255, 0.3);
+  border-radius: 0 10px 10px 0;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.changelog-entry.is-current .changelog-details-inner {
+  border-left-color: rgba(255, 215, 0, 0.45);
+}
+
+.changelog-section h5 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.changelog-section ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  list-style: disc;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.changelog-section li {
+  color: #d8d8e8;
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
+.changelog-section li::marker {
+  color: rgba(0, 229, 255, 0.7);
+}
+
+.changelog-section li strong {
+  color: #fff;
+}
+
+/* Lien « vX.Y.Z · Nouveautés » sous la signature de l'écran titre. */
+.changelog-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  color: #b5bbd3;
+  font-size: 0.85rem;
+  background: transparent;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.changelog-link:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.changelog-link:focus-visible {
+  outline: 2px solid #FFD700;
+  outline-offset: 2px;
+}
+
+.changelog-link-version {
+  font-family: 'Chivo', sans-serif;
+  font-weight: 700;
+  color: #FFD700;
+}
+
+/* ==========================================================================
    PAGE SETUP (SetupQuestions.jsx) — conteneurs et cartes
    ========================================================================== */
 .setup-container {
