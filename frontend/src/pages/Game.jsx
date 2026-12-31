@@ -5,6 +5,7 @@ import { Volume2, VolumeX, Home, RotateCcw, Clock, Eye, Play, Flag } from 'lucid
 import { AnswerButton } from '../components/AnswerButton';
 import { MoneyTree } from '../components/MoneyTree';
 import { ConfirmActionModal } from '../components/ConfirmActionModal';
+import { ContinueBadge } from '../components/ContinueBadge';
 import { Jokers, PhoneFriendDialog, AudienceResults } from '../components/Jokers';
 import { TimerDisplay } from '../components/TimerDisplay';
 import { StageLighting } from '../components/stage/StageLighting';
@@ -128,7 +129,6 @@ export const Game = () => {
   );
 
   const frozenGainDisplay = formatEuro(frozenGain ?? 0);
-  const continueBadgeText = `Gain retenu : ${frozenGainDisplay} · ${formatErrorCount(errorCount)}`;
   let confirmTitle = 'Partir avec vos gains ?';
   let confirmDescription = `Vous allez repartir avec ${currentLevel > 1 ? MONEY_LEVELS[currentLevel - 2].display : '0 €'}.`;
   let confirmButtonLabel = 'Oui, partir';
@@ -468,12 +468,12 @@ export const Game = () => {
               )}
 
               {isContinueMode ? (
-                <div
-                  className="hidden lg:flex items-center rounded-full border border-[#FFD700]/40 bg-white/5 px-4 py-2 text-sm text-[#FFD700]"
-                  data-testid="continue-badge"
-                >
-                  {continueBadgeText}
-                </div>
+                <ContinueBadge
+                  frozenGain={frozenGain}
+                  errorCount={errorCount}
+                  className="max-lg:!hidden"
+                  testId="continue-badge"
+                />
               ) : (
                 <button
                   className="btn-secondary text-sm hidden lg:flex"
@@ -636,12 +636,12 @@ export const Game = () => {
 
       <div className="mobile-action-bar lg:hidden">
         {isContinueMode ? (
-          <div
-            className="flex flex-1 items-center justify-center rounded-full border border-[#FFD700]/40 bg-white/5 px-3 text-sm text-[#FFD700]"
-            data-testid="continue-badge-mobile"
-          >
-            {continueBadgeText}
-          </div>
+          <ContinueBadge
+            frozenGain={frozenGain}
+            errorCount={errorCount}
+            compact
+            testId="continue-badge-mobile"
+          />
         ) : (
           <button
             className="btn-secondary text-sm flex-1"
